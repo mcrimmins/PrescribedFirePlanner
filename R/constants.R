@@ -181,6 +181,7 @@ SAME_MAX_DAYS   <- 92                    # longest window of the year
 SAME_DEFAULT    <- c("03-15", "04-15")   # month-day, until a Past event range is carried over
 SAME_MIN_RUN_H  <- 4                     # a "usable day" has at least this many consecutive hours in prescription
 SEASON_RECENT_DAYS <- 7                  # "Last 7 days + forecast" zoom on the Season tracker
+SEASON_RECENT_LONG_DAYS <- 30            # "Last 30 days + forecast" zoom
 
 # ---- caches shared by the sessions in one R process (R/shared_cache.R) ----
 SHARED_STATION_MAX        <- 10   # screened stations kept per process (about 27 MB each)

@@ -13,8 +13,9 @@
 # max_windDirection for the sector.
 #
 # A preset menu at the top fills every control (DRAFT presets, RX_PRESETS);
-# the note under it says when the values have been edited. Below the limits:
-# the ignition period (clock time) and the minimum usable window.
+# the note under it says when the values have been edited. Under the preset:
+# the ignition period (clock time) and the minimum usable window, then the
+# limits.
 #
 # mod_rx_server() returns a reactive: the current valid prescription
 # (rx data frame, see R/rx.R), debounced by RX_DEBOUNCE_MS, carrying the
@@ -93,7 +94,7 @@ mod_rx_ui <- function(id) {
       shiny::selectInput(ns("preset"), NULL, stats::setNames(RX_PRESET_META$preset, RX_PRESET_META$label),
                          selected = "example", selectize = FALSE, width = "100%"),
       shiny::uiOutput(ns("preset_note"))),
-    ctl,
+    # timing first (feedback, 30 Nov 2026): ignition period and minimum window sit under the preset
     shiny::div(class = "rx-var",
       shiny::checkboxInput(ns("ign_on"), "Ignition period (clock time)", value = FALSE),
       shiny::conditionalPanel(sprintf("input['%s']", ns("ign_on")), class = "rx-body",
@@ -105,7 +106,8 @@ mod_rx_ui <- function(id) {
       shiny::div(class = "rx-body",
         shiny::sliderInput(ns("min_window"), NULL, min = 1, max = 12, value = SAME_MIN_RUN_H, step = 1, post = " h",
                            ticks = FALSE, width = "100%"),
-        shiny::div(class = "rx-note", "A usable day has at least this many consecutive hours in prescription."))))
+        shiny::div(class = "rx-note", "A usable day has at least this many consecutive hours in prescription."))),
+    ctl)
 }
 
 # The sidebar values a preset sets, as the controls hold them.

@@ -5,8 +5,7 @@
 # when, is a weather station inside a burn prescription? See docs/SPEC.md and
 # docs/ARCHITECTURE.md.
 #
-# v0.1: Station (map + bundled stations), Data quality, Climatology
-# (month x hour). Past event, Same dates and Forecast arrive in v1.
+# Which tabs and Climatology views show: R/config.R (?tabs=all shows them all).
 #
 # Run locally: shiny::runApp()  |  Deploy: rsconnect::deployApp(appName = "...")
 # ==============================================================================
@@ -18,7 +17,7 @@ library(bslib)
 # shinylive finds packages by scanning the code; these are only called with ::
 if (FALSE) { library(plotly); library(leaflet) }
 
-for (f in c("constants", "shared_cache", "fems_download", "sun", "hourly", "quality", "rx", "climatology",
+for (f in c("constants", "config", "shared_cache", "fems_download", "sun", "hourly", "quality", "rx", "climatology",
             "tooltips", "totals", "plots", "mod_station", "mod_rx", "mod_quality", "mod_climatology", "mod_event", "mod_same", "mod_season")) {
   if (f == "fems_download" && RXWX_STATIC) next       # static build: no FEMS layer (and its files aren't shipped)
   source(file.path("R", paste0(f, ".R")))
@@ -72,92 +71,116 @@ coming <- function(title, what) {
 APP_NAME <- "Prescribed Fire Weather Explorer"
 APP_BLUE <- "#0b5e80"   # the RxWx logo's blue
 
-ui <- page_navbar(
-  title = tags$img(src = "RxWxLogo_banner.png", height = "52", class = "app-logo",
-                   alt = paste0("RxWx: ", APP_NAME)),
-  window_title = APP_NAME,
-  fillable = FALSE,   # tabs scroll; the Climatology chart and its totals stack instead of sharing one screen
-  id = "main_nav",
-  theme = bs_theme(version = 5, primary = APP_BLUE),
-  header = tags$head(tags$style(HTML(app_css))),
-  sidebar = sidebar(
-    width = 330,
-    mod_station_sidebar_ui("station"),
-    tags$hr(class = "sb-rule"),
-    mod_rx_ui("rx")),
-  nav_panel("Station", value = "station", mod_station_map_ui("station")),
-  nav_panel("Climatology", value = "climatology", mod_climatology_ui("clim")),
-  nav_panel("Season tracker", value = "season", mod_season_ui("season")),
-  nav_panel("Past event", value = "past", mod_event_ui("event")),
-  nav_panel("Same dates", value = "same", mod_same_ui("same")),
-  nav_panel("Forecast", value = "forecast",
-            coming("Synthetic forecast", "Practice reading a forecast: pick a past issue time, see a forecast with widening uncertainty, then reveal what happened. Always marked SYNTHETIC - FOR TRAINING ONLY.")),
-  nav_panel("Data quality", value = "quality", mod_quality_ui("quality")),
-  nav_panel("About", value = "about",
-    div(class = "about-page",
-      h4("About this tool"),
-      p("The Prescribed Fire Weather Explorer (RxWx) shows how often, and when, a weather station's conditions fall inside a prescribed-fire prescription. ",
-        "It uses hourly RAWS observations from 2005 to 2025, the latest observations, and the FEMS forecast. It is a training tool for the Prescribed Fire Training Center, ",
-        "under development; it is not an operational planning tool, and the presets are draft examples, not recommendations."),
+# The About page; `tabs` and `views` (R/config.R) decide what it describes.
+about_page <- function(tabs, views) {
+  on <- function(t) isTRUE(tabs[[t]])
+  div(class = "about-page",
+    h4("About this tool"),
+    p("The Prescribed Fire Weather Explorer (RxWx) shows how often, and when, a weather station's conditions fall inside a prescribed-fire prescription. ",
+      "It uses hourly RAWS observations from 2005 to 2025, the latest observations, and the FEMS forecast. It is a training tool for the Prescribed Fire Training Center, ",
+      "under development; it is not an operational planning tool, and the presets are draft examples, not recommendations."),
 
-      h5("Getting started"),
-      tags$ol(
-        tags$li(strong("Choose a station."), " Pick a featured station in the sidebar (these load instantly), search by name or ID, or click one on the Station tab map."),
-        tags$li(strong("Set the prescription."), " Start from a preset, then adjust it: tick a variable to limit it and drag the slider ends. A handle at the end of a slider means no limit on that side. ",
-                "Wind direction is a clockwise sector chosen from two compass menus."),
-        tags$li(strong("Add an ignition period and a minimum window"), " if you like. Counts, runs and usable days then use only the ignition hours (clock time), ",
-                "and a usable day is one with at least the minimum window of consecutive hours in prescription."),
-        tags$li(strong("Explore the tabs."), " Every chart follows the sidebar. Hover for details, drag to zoom, double-click to reset, and use the CSV buttons to report the counts.")),
+    h5("Getting started"),
+    tags$ol(
+      tags$li(strong("Choose a station."), " Pick a featured station in the sidebar (these load instantly), search by name or ID, or click one on the Station tab map."),
+      tags$li(strong("Set the prescription."), " Start from a preset. Just under it, set an ignition period and a minimum usable window if you like: counts, runs and usable days ",
+              "then use only the ignition hours (clock time), and a usable day is one with at least the minimum window of consecutive hours in prescription. ",
+              "Then adjust the limits: tick a variable to limit it and drag the slider ends. A handle at the end of a slider means no limit on that side. ",
+              "Wind direction is a clockwise sector chosen from two compass menus."),
+      tags$li(strong("Explore the tabs."), " Every chart follows the sidebar. Hover for details, drag to zoom, double-click to reset, and use the CSV buttons to report the counts.")),
 
-      h5("The tabs"),
-      tags$dl(class = "about-tabs",
-        tags$dt("Climatology"), tags$dd("When is this station usually in prescription? The share of hours, 2005-2025, by day of year and hour (with sunrise, sunset and the ignition period), ",
-                                        "by month and hour, and for each limit on its own, so you can see which limit closes the window. Daily ranges show the spread of each variable through the year. ",
-                                        "The tables below count hours in a typical year, the lowest and highest years, and the totals."),
-        tags$dt("Season tracker"), tags$dd("How is this season going? Hours in prescription each day for the current year (with the latest observations and the FEMS forecast) or any past year, ",
-                                           "against the typical year, its middle half and the record. \"Last 7 days + forecast\" zooms to the coming week. Click a day to open it on Past event."),
-        tags$dt("Past event"), tags$dd("What happened, hour by hour? Up to 14 days of temperature, RH, wind and any other limited variable, with the prescription range shaded, ",
-                                       "the hours in prescription marked, and an x wherever a limit failed. Useful for reviewing a burn day."),
-        tags$dt("Same dates"), tags$dd("How does one window of the year (say 15 Mar to 15 Apr) compare across every year in the record? Hours in prescription each day, usable days outlined, ",
-                                       "and per-year totals."),
-        tags$dt("Data quality"), tags$dd("What to know about this station's record: gaps, sensor faults that were removed, and changes in how readings were taken. ",
-                                         "The badge beside the station name counts the items that affect results."),
-        tags$dt("Forecast"), tags$dd("A synthetic practice forecast for class exercises is planned; real FEMS forecasts are already on the Season tracker.")),
+    h5("The tabs"),
+    tags$dl(class = "about-tabs",
+      tags$dt("Climatology"), tags$dd("When is this station usually in prescription? The share of hours, 2005-2025, by day of year and hour (with sunrise, sunset and the ignition period), ",
+                                      if (isTRUE(views[["month"]])) "by month and hour, " else "",
+                                      "and for each limit on its own, so you can see which limit closes the window. Daily ranges show the spread of each variable through the year. ",
+                                      "The tables below count hours in a typical year, the lowest and highest years, and the totals."),
+      if (on("season")) tagList(tags$dt("Season tracker"), tags$dd("How is this season going? Hours in prescription each day for the current year (with the latest observations and the FEMS forecast) or any past year, ",
+                                         "against the typical year, its middle half and the record. \"Last 7 days + forecast\" and \"Last 30 days + forecast\" zoom to the recent past and the coming week.",
+                                         if (on("past")) " Click a day to open it on Past event." else "")),
+      if (on("past")) tagList(tags$dt("Past event"), tags$dd("What happened, hour by hour? Up to 14 days of temperature, RH, wind and any other limited variable, with the prescription range shaded, ",
+                                     "the hours in prescription marked, and an x wherever a limit failed. Useful for reviewing a burn day.")),
+      if (on("same")) tagList(tags$dt("Same dates"), tags$dd("How does one window of the year (say 15 Mar to 15 Apr) compare across every year in the record? Hours in prescription each day, usable days outlined, ",
+                                     "and per-year totals.")),
+      if (on("quality")) tagList(tags$dt("Data quality"), tags$dd("What to know about this station's record: gaps, sensor faults that were removed, and changes in how readings were taken. ",
+                                       "The badge beside the station name counts the items that affect results.")),
+      if (on("forecast")) tagList(tags$dt("Forecast"), tags$dd("A synthetic practice forecast for class exercises is planned; real FEMS forecasts are already on the Season tracker."))),
 
-      h5("Reading the colours"),
-      p("On the heatmaps, warm colours are below your outline threshold and blues at or above it, getting darker as the share rises, in 10% steps. ",
-        "The black line marks the threshold, so the usual burn window stands out with or without colour vision. On Same dates the colours split at the minimum window instead. ",
-        "On Past event, blue points are hours in prescription and an orange x marks a limit that failed; on the Season tracker, hatched bars are forecast and triangles mark usable days."),
-      p("Hours are local standard time (LST) all year, as FEMS reports them. At stations that observe daylight saving, a toggle shows clock time instead; the ignition period is always clock time."),
+    h5("Reading the colours"),
+    p("On the heatmaps, warm colours are below your outline threshold and blues at or above it, getting darker as the share rises, in 10% steps. ",
+      "The black line marks the threshold, so the usual burn window stands out with or without colour vision.",
+      if (on("same")) " On Same dates the colours split at the minimum window instead." else "",
+      if (on("past")) " On Past event, blue points are hours in prescription and an orange x marks a limit that failed." else "",
+      if (on("season")) " On the Season tracker, hatched bars are forecast and triangles mark usable days." else ""),
+    p("Hours are local standard time (LST) all year, as FEMS reports them. At stations that observe daylight saving, a toggle shows clock time instead; the ignition period is always clock time."),
 
-      h5("Data"),
-      p("Hourly RAWS weather from the USDA Forest Service Fire Environment Mapping System (FEMS). Featured stations are bundled with the app as a snapshot and topped up ",
-        "with the latest observations when you open the Season tracker; other stations download from FEMS. Clear sensor faults are removed before analysis and listed on the Data quality tab. ",
-        "FEMS forecasts are hourly, about 7 days ahead, and are never mixed into observed counts."),
+    h5("Data"),
+    p("Hourly RAWS weather from the USDA Forest Service Fire Environment Mapping System (FEMS). Featured stations are bundled with the app as a snapshot and topped up ",
+      "with the latest observations when you open the Season tracker; other stations download from FEMS. Clear sensor faults are removed before analysis",
+      if (on("quality")) " and listed on the Data quality tab" else "", ". ",
+      "FEMS forecasts are hourly, about 7 days ahead, and are never mixed into observed counts."),
 
-      h5("Contact"),
-      p("Questions, ideas or problems with the tool:"),
-      tags$ul(
-        tags$li("Mike Crimmins, University of Arizona Cooperative Extension: ", tags$a(href = "mailto:crimmins@arizona.edu", "crimmins@arizona.edu")),
-        tags$li("Chuck Maxwell: ", tags$a(href = "mailto:cmaxwell1@arizona.edu", "cmaxwell1@arizona.edu"))),
-      tags$img(src = "UA_CSAP_CLIMAS_logos_horiz.png", alt = "University of Arizona, CSAP and CLIMAS logos", style = "max-width: 420px; width: 100%;"),
-      p(class = "small text-muted mt-2", paste0("Version ", APP_VERSION, ".")))),
-  nav_spacer(),
-  nav_item(tags$a(href = "https://www.arizona.edu", target = "_blank", rel = "noopener", title = "The University of Arizona", class = "ua-link",
-                  tags$img(src = "UAlogo_banner.png", class = "ua-logo", alt = "The University of Arizona")))
-)
+    h5("Contact"),
+    p("Questions, ideas or problems with the tool:"),
+    tags$ul(
+      tags$li("Mike Crimmins, University of Arizona Cooperative Extension: ", tags$a(href = "mailto:crimmins@arizona.edu", "crimmins@arizona.edu")),
+      tags$li("Chuck Maxwell: ", tags$a(href = "mailto:cmaxwell1@arizona.edu", "cmaxwell1@arizona.edu"))),
+    tags$img(src = "UA_CSAP_CLIMAS_logos_horiz.png", alt = "University of Arizona, CSAP and CLIMAS logos", style = "max-width: 420px; width: 100%;"),
+    p(class = "small text-muted mt-2", paste0("Version ", APP_VERSION, ".")))
+}
+
+# The page for one visitor. all = TRUE shows every tab and view (?tabs=all);
+# otherwise the switches in R/config.R decide.
+app_ui <- function(all = FALSE) {
+  tabs <- app_tabs(all)
+  on <- function(t) isTRUE(tabs[[t]])
+  page_navbar(
+    title = tags$img(src = "RxWxLogo_banner.png", height = "52", class = "app-logo",
+                     alt = paste0("RxWx: ", APP_NAME)),
+    window_title = APP_NAME,
+    fillable = FALSE,   # tabs scroll; the Climatology chart and its totals stack instead of sharing one screen
+    id = "main_nav",
+    theme = bs_theme(version = 5, primary = APP_BLUE),
+    header = tags$head(tags$style(HTML(app_css))),
+    sidebar = sidebar(
+      width = 330,
+      mod_station_sidebar_ui("station"),
+      tags$hr(class = "sb-rule"),
+      mod_rx_ui("rx")),
+    nav_panel("Station", value = "station", mod_station_map_ui("station")),
+    nav_panel("Climatology", value = "climatology", mod_climatology_ui("clim", views = app_clim_views(all))),
+    if (on("season")) nav_panel("Season tracker", value = "season", mod_season_ui("season")),
+    if (on("past")) nav_panel("Past event", value = "past", mod_event_ui("event")),
+    if (on("same")) nav_panel("Same dates", value = "same", mod_same_ui("same", event_link = on("past"))),
+    if (on("forecast")) nav_panel("Forecast", value = "forecast",
+              coming("Synthetic forecast", "Practice reading a forecast: pick a past issue time, see a forecast with widening uncertainty, then reveal what happened. Always marked SYNTHETIC - FOR TRAINING ONLY.")),
+    if (on("quality")) nav_panel("Data quality", value = "quality", mod_quality_ui("quality")),
+    nav_panel("About", value = "about", about_page(tabs, app_clim_views(all))),
+    nav_spacer(),
+    nav_item(tags$a(href = "https://www.arizona.edu", target = "_blank", rel = "noopener", title = "The University of Arizona", class = "ua-link",
+                    tags$img(src = "UAlogo_banner.png", class = "ua-logo", alt = "The University of Arizona"))))
+}
+
+# Shiny calls ui(req) on every page load, so ?tabs=all applies to that visitor only.
+ui <- function(req) app_ui(app_show_all(req$QUERY_STRING))
 
 server <- function(input, output, session) {
-  station <- mod_station_server("station")
+  # the same switches the page was built with (R/config.R; ?tabs=all shows everything)
+  all <- app_show_all(isolate(session$clientData$url_search))
+  tabs <- app_tabs(all); on <- function(t) isTRUE(tabs[[t]])
+
+  station <- mod_station_server("station", quality_tab = on("quality"))
   rx <- mod_rx_server("rx")
-  mod_quality_server("quality", station$st)
-  mod_climatology_server("clim", station$st, rx)
+  if (on("quality")) mod_quality_server("quality", station$st)
+  mod_climatology_server("clim", station$st, rx, views = app_clim_views(all), quality_tab = on("quality"))
   # the Season tracker tops up the record with the latest FEMS observations;
-  # Past event and Same dates use that fuller record
-  season <- mod_season_server("season", station$st, rx, active = reactive(identical(input$main_nav, "season")))
-  event <- mod_event_server("event", season$st_full, rx)
-  mod_same_server("same", season$st_full, rx, event$dates)
-  observeEvent(season$goto(), {
+  # Past event and Same dates use that fuller record (the stored one if it's hidden)
+  season <- if (on("season"))
+    mod_season_server("season", station$st, rx, active = reactive(identical(input$main_nav, "season")), to_event = on("past"))
+  st_full <- if (is.null(season)) station$st else season$st_full
+  event <- if (on("past")) mod_event_server("event", st_full, rx)
+  if (on("same")) mod_same_server("same", st_full, rx, if (is.null(event)) reactive(NULL) else event$dates)
+  if (!is.null(season) && !is.null(event)) observeEvent(season$goto(), {
     event$set_week(season$goto()$date)
     nav_select("main_nav", "past")
   })
@@ -166,7 +189,7 @@ server <- function(input, output, session) {
   observeEvent(station$st(), {
     if (!is.null(station$st())) nav_select("main_nav", "climatology")
   }, ignoreInit = TRUE)
-  observeEvent(station$open_quality(), nav_select("main_nav", "quality"), ignoreInit = TRUE)
+  if (on("quality")) observeEvent(station$open_quality(), nav_select("main_nav", "quality"), ignoreInit = TRUE)
 }
 
 shinyApp(ui, server)

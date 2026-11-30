@@ -11,7 +11,8 @@
 # R/tooltips.R, R/plots.R.
 # ==============================================================================
 
-mod_same_ui <- function(id) {
+# event_link: FALSE when the Past event tab is hidden (no "Use the Past event dates")
+mod_same_ui <- function(id, event_link = TRUE) {
   ns <- shiny::NS(id)
   d0 <- as.Date(paste0("2001-", SAME_DEFAULT))
   shiny::tagList(
@@ -23,7 +24,7 @@ mod_same_ui <- function(id) {
           shiny::div(style = "width: 230px;",
                      shiny::dateRangeInput(ns("window"), paste0("Window of the year (up to ", SAME_MAX_DAYS, " days)"),
                                            start = d0[1], end = d0[2], format = "d M", startview = "year", width = "100%")),
-          shiny::div(class = "mb-3", shiny::actionButton(ns("use_event"), "Use the Past event dates",
+          if (event_link) shiny::div(class = "mb-3", shiny::actionButton(ns("use_event"), "Use the Past event dates",
                                                           class = "btn-sm btn-outline-secondary")),
           shiny::div(class = "mb-3", shiny::uiOutput(ns("controls")))),
         shiny::uiOutput(ns("plot_box")),

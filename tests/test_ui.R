@@ -38,9 +38,11 @@ local({
     .check("B1 app.R has exactly one `ui <- ...`", sum(is_ui) == 1)
     env <- new.env(parent = globalenv())
     for (e in ex[vapply(ex, function(e) is.call(e) && identical(e[[1]], as.name("<-")) &&
-                          as.character(e[[2]]) %in% c("app_css", "coming", "APP_NAME", "APP_BLUE"), logical(1))]) eval(e, env)
-    ui <- eval(ex[[which(is_ui)]], env)
-    .check("B2 the UI builds", inherits(ui, c("shiny.tag", "shiny.tag.list", "bslib_page")))
+                          as.character(e[[2]]) %in% c("app_css", "coming", "APP_NAME", "APP_BLUE", "about_page", "app_ui"), logical(1))]) eval(e, env)
+    ui_fun <- eval(ex[[which(is_ui)]], env)
+    .check("B2a `ui` is a function of the request (so ?tabs=all works per visitor)", is.function(ui_fun))
+    ui <- ui_fun(list(QUERY_STRING = "?tabs=all"))     # sections B-B12 check the full app
+    .check("B2 the UI builds (with ?tabs=all: every tab and view)", inherits(ui, c("shiny.tag", "shiny.tag.list", "bslib_page")))
     ids <- character(0); vals <- character(0); srcs <- character(0)
     walk <- function(x) {
       if (inherits(x, "shiny.tag")) {
@@ -71,6 +73,10 @@ local({
     lin <- RX_VARS$var[RX_VARS$kind == "linear"]
     .check("B4b no number boxes for the linear variables (sliders only)",
            !any(paste0("rx-", c(outer(c("min_", "max_"), lin, paste0))) %in% ids))
+    pos <- function(id) match(id, ids)
+    .check("B4d the ignition period and minimum window sit just under the preset, above the limits",
+           pos("rx-preset") < pos("rx-ign_on") && pos("rx-ign_on") < pos("rx-min_window") &&
+             pos("rx-min_window") < min(pos(paste0("rx-on_", RX_VARS$var))))
     .check("B4c the sidebar has a Station and a Prescription heading with a rule between",
            all(c("Station", "Prescription") %in% unlist(htmltools::tagQuery(ui)$find(".sb-head")$selectedTags() |>
                                                         lapply(function(t) as.character(t$children[[1]])))) &&
@@ -123,6 +129,36 @@ local({
              all(vapply(c("Climatology", "Season tracker", "Past event", "Same dates", "Data quality"), function(t)
                grepl(paste0("<dt>", t, "</dt>"), html, fixed = TRUE), logical(1))))
     .check("B12.3 peak gust is a prescription variable in the sidebar", "rx-sl_gustSpeed" %in% ids && "rx-on_gustSpeed" %in% ids)
+
+    .section("B13. Tab switches (R/config.R) and ?tabs=all")
+    tag_vals <- function(u) {
+      v <- character(0); w <- function(x) {
+        if (inherits(x, "shiny.tag")) { if (!is.null(x$attribs[["data-value"]])) v <<- c(v, as.character(x$attribs[["data-value"]])); for (ch in x$children) w(ch) }
+        else if (is.list(x)) for (ch in x) w(ch) }
+      w(htmltools::tagQuery(u)$allTags()); unique(v)
+    }
+    main_tabs <- c("station", "climatology", "season", "past", "same", "forecast", "quality", "about")
+    views_all <- c("doy", "month", "byvar", "ranges", "table")
+    .info("B13.0 switches in R/config.R", paste0("tabs off: ", paste(names(SHOW_TABS)[!SHOW_TABS], collapse = ", "),
+                                                 "; Climatology views off: ", paste(names(SHOW_CLIM_VIEWS)[!SHOW_CLIM_VIEWS], collapse = ", ")))
+    .check("B13.1 ?tabs=all: every tab and every Climatology view", all(c(main_tabs, views_all) %in% tag_vals(ui)))
+    ui_def <- ui_fun(list(QUERY_STRING = ""))
+    vd <- tag_vals(ui_def); html_def <- as.character(htmltools::renderTags(ui_def)$html)
+    want <- c("station", "climatology", names(SHOW_TABS)[SHOW_TABS], "about")
+    .check("B13.2 the plain address shows exactly the tabs switched on", setequal(intersect(vd, main_tabs), want),
+           paste(intersect(vd, main_tabs), collapse = ", "))
+    .check("B13.3 ... and exactly the Climatology views switched on", setequal(intersect(vd, views_all), names(SHOW_CLIM_VIEWS)[SHOW_CLIM_VIEWS]),
+           paste(intersect(vd, views_all), collapse = ", "))
+    hid_ids <- c(past = "event-plot_box", same = "same-plot_box", quality = "quality-items", season = "season-plot_box")
+    gone <- hid_ids[names(hid_ids) %in% names(SHOW_TABS)[!SHOW_TABS]]
+    .check("B13.4 hidden tabs are left out of the page (not just hidden)", !any(vapply(gone, function(i) grepl(paste0('id="', i, '"'), html_def, fixed = TRUE), logical(1))))
+    ab_off <- c(past = "Past event", same = "Same dates", quality = "Data quality", forecast = "Forecast", season = "Season tracker")
+    ab_off <- ab_off[names(ab_off) %in% names(SHOW_TABS)[!SHOW_TABS]]
+    .check("B13.5 the About page describes only the tabs shown",
+           !any(vapply(ab_off, function(t) grepl(paste0("<dt>", t, "</dt>"), html_def, fixed = TRUE), logical(1))))
+    .check("B13.6 other parameters don't unlock anything (?tabs=yes, ?x=all)",
+           setequal(intersect(tag_vals(ui_fun(list(QUERY_STRING = "?tabs=yes&x=all"))), main_tabs), want) &&
+             app_show_all("?tabs=ALL") && !app_show_all(NULL) && !app_show_all(""))
 
     .section("C. Prescription module (testServer)")
     ex_on <- .rx_example_limits()
@@ -318,6 +354,11 @@ local({
         .check("G3b 'Last 7 days + forecast' zooms to a week back through the forecast's last day",
                xr[1] == t0 - 7 - 0.5 && xr[2] == max(d$date[d$has_fc]) + 0.5, paste(format(xr + 0.5), collapse = " to "))
         .check("G3c ... and the button is offered for the current year", grepl("Last 7 days + forecast", paste(output$recent_box, collapse = ""), fixed = TRUE))
+        session$setInputs(recent30 = 1)
+        xr <- xrange()
+        .check("G3e 'Last 30 days + forecast' zooms to 30 days back through the forecast's last day",
+               xr[1] == t0 - 30 - 0.5 && xr[2] == max(d$date[d$has_fc]) + 0.5, paste(format(xr + 0.5), collapse = " to "))
+        .check("G3f ... offered beside the 7-day button", grepl("Last 30 days + forecast", paste(output$recent_box, collapse = ""), fixed = TRUE))
         session$setInputs(whole = 1)
         .check("G3d 'Whole year' goes back to the season window", xrange()[1] == as.Date(paste0(y, "-01-01")) - 0.5)
         pj <- paste(output$plot, collapse = "")
@@ -332,14 +373,40 @@ local({
         .check("G6 the daily CSV downloads with obs/forecast columns and the reference", any(grepl("in_rx_fc", cs, fixed = TRUE)) &&
                  any(grepl("ref_median", cs, fixed = TRUE)))
         session$setInputs(year = as.character(as.integer(y) - 3))
-        .check("G7 a past year has no forecast, and no 'Last 7 days' button", all(days()$in_rx_fc == 0) &&
-                 !grepl("Last 7 days", paste(output$recent_box, collapse = ""), fixed = TRUE))
+        .check("G7 a past year has no forecast, and no 'Last 7/30 days' buttons", all(days()$in_rx_fc == 0) &&
+                 !grepl("Last (7|30) days", paste(output$recent_box, collapse = "")))
         session$setInputs(window = as.Date(c("2001-10-01", "2001-03-01")))
         msg <- tryCatch({ win(); "" }, error = function(e) conditionMessage(e))
         .check("G8 a window through New Year is refused in plain words", grepl("within one calendar year", msg, fixed = TRUE), msg)
         session$setInputs(refresh = 1)
         .check("G9 Refresh fetches again", calls == 2)
       })
+
+      .section("H. Links into hidden tabs (R/config.R)")
+      shiny::testServer(mod_season_server, args = list(st = shiny::reactive(st0), rx = shiny::reactive(rxs), active = shiny::reactive(TRUE),
+                                                       fetch = fake, now = function() now0, to_event = FALSE), {
+        session$flushReact()
+        session$setInputs(year = format(as.Date(format(now0, tz = st0$meta$tz)), "%Y"), window = as.Date(c("2001-01-01", "2001-12-31")))
+        cap <- paste(output$caption, collapse = ""); pj <- paste(output$plot, collapse = "")
+        .check("H1 Past event hidden: the Season tracker caption and tooltips don't offer to open it",
+               nchar(pj) > 1000 && !grepl("Past event", cap, fixed = TRUE) && !grepl("Click to open", pj, fixed = TRUE))
+      })
+      shiny::testServer(mod_climatology_server, args = list(st = shiny::reactive(st0), rx = shiny::reactive(rx0),
+                                                            views = c(doy = TRUE, month = FALSE, byvar = TRUE, ranges = TRUE, table = TRUE),
+                                                            quality_tab = FALSE), {
+        cap <- paste(output$caption, collapse = "")
+        .check("H2 Month x hour and Data quality hidden: the Climatology caption doesn't mention them",
+               nchar(cap) > 100 && !grepl("Month x hour", cap, fixed = TRUE) && !grepl("Data quality", cap, fixed = TRUE))
+      })
+      feat <- utils::read.csv("data/stations_featured.csv", colClasses = c(station_id = "character"), stringsAsFactors = FALSE)
+      sid0 <- intersect(feat$station_id, mf$station_id)[1]
+      card <- function(q) { out <- NULL
+        shiny::testServer(mod_station_server, args = list(quality_tab = q), {
+          do.call(session$setInputs, stats::setNames(list(1), paste0("feat_", sid0))); out <<- paste(output$card, collapse = "") })
+        out }
+      c_on <- card(TRUE); c_off <- card(FALSE)
+      .check("H3 Data quality hidden: the station card has no data-notes badge (shown when the tab is on)",
+             grepl("data note", c_on, fixed = TRUE) && !grepl("data note", c_off, fixed = TRUE) && grepl("Change station", c_off, fixed = TRUE))
     }
   }, error = function(e) {
     .T$abort <- paste("test aborted:", conditionMessage(e))

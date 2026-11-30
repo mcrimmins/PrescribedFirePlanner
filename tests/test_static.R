@@ -46,8 +46,8 @@ local({
     is_ui <- vapply(ex, function(e) is.call(e) && identical(e[[1]], as.name("<-")) && identical(e[[2]], as.name("ui")), logical(1))
     env <- new.env(parent = globalenv())
     for (e in ex[vapply(ex, function(e) is.call(e) && identical(e[[1]], as.name("<-")) &&
-                          as.character(e[[2]]) %in% c("app_css", "coming", "APP_NAME", "APP_BLUE"), logical(1))]) eval(e, env)
-    html <- as.character(htmltools::renderTags(eval(ex[[which(is_ui)]], env))$html)
+                          as.character(e[[2]]) %in% c("app_css", "coming", "APP_NAME", "APP_BLUE", "about_page", "app_ui"), logical(1))]) eval(e, env)
+    html <- as.character(htmltools::renderTags(eval(ex[[which(is_ui)]], env)(list(QUERY_STRING = "?tabs=all")))$html)
     .check("B2 the sidebar and map say it's an offline copy", grepl("Offline copy: bundled stations only", html, fixed = TRUE) &&
              grepl("only the stations bundled with the app", html, fixed = TRUE))
     .check("B3 no Season tracker 'Refresh from FEMS' button", !grepl('id="season-refresh"', html, fixed = TRUE))

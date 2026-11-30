@@ -55,7 +55,8 @@ mod_station_map_ui <- function(id) {
     leaflet::leafletOutput(ns("map"), height = "620px"))
 }
 
-mod_station_server <- function(id) {
+# quality_tab: FALSE when the Data quality tab is hidden (R/config.R): no badge
+mod_station_server <- function(id, quality_tab = TRUE) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     stations <- .station_choices()
@@ -90,7 +91,7 @@ mod_station_server <- function(id) {
                    shiny::div(class = "small text-muted",
                               paste0(if (is.na(st$meta$state)) "" else paste0(st$meta$state, " \u00b7 "),
                                      format(round(st$meta$elev_ft), big.mark = ","), " ft \u00b7 ", st$source$detail)),
-                   shiny::actionLink(ns("badge"),
+                   if (quality_tab) shiny::actionLink(ns("badge"),
                                      shiny::span(class = if (n_aff) "badge text-bg-warning mt-1" else "badge text-bg-secondary mt-1",
                                                  if (n_aff == 1) "1 data note" else paste(n_aff, "data notes")),
                                      title = "Open the Data quality tab"),

@@ -12,7 +12,9 @@
 # and total for hours in prescription, the same per limit, and two CSVs.
 # ==============================================================================
 
-mod_climatology_ui <- function(id) {
+# views: which views to show (named logical, R/config.R app_clim_views())
+mod_climatology_ui <- function(id, views = SHOW_CLIM_VIEWS) {
+  on <- function(v) !isFALSE(views[[v]])
   ns <- shiny::NS(id)
   shiny::tagList(bslib::card(
     full_screen = TRUE,
@@ -26,18 +28,18 @@ mod_climatology_ui <- function(id) {
         shiny::div(class = "small text-muted", "of hours in prescription"),
         shiny::uiOutput(ns("controls"))),
       bslib::navset_underline(id = ns("view"),
-        bslib::nav_panel("Day of year", value = "doy", plotly::plotlyOutput(ns("doy"), height = "600px")),
-        bslib::nav_panel("Month \u00d7 hour", value = "month", plotly::plotlyOutput(ns("heat"), height = "560px")),
-        bslib::nav_panel("By variable", value = "byvar",
+        if (on("doy")) bslib::nav_panel("Day of year", value = "doy", plotly::plotlyOutput(ns("doy"), height = "600px")),
+        if (on("month")) bslib::nav_panel("Month \u00d7 hour", value = "month", plotly::plotlyOutput(ns("heat"), height = "560px")),
+        if (on("byvar")) bslib::nav_panel("By variable", value = "byvar",
                          shiny::div(class = "small text-muted my-2",
                                     "Each limit on its own, by hour and day of year (\u00b17 days): the share of hours that pass that one limit, ",
                                     "on the same colours as the main chart. Where a panel is pale, that limit is closing the window. ",
                                     "The black line is your outline threshold; hover for the mean value."),
                          shiny::uiOutput(ns("byvar_box"))),
-        bslib::nav_panel("Daily ranges", value = "ranges",
+        if (on("ranges")) bslib::nav_panel("Daily ranges", value = "ranges",
                          shiny::uiOutput(ns("ranges_note")),
                          shiny::uiOutput(ns("ranges_box"))),
-        bslib::nav_panel("Table", shiny::div(class = "small text-muted my-2",
+        if (on("table")) bslib::nav_panel("Table", value = "table", shiny::div(class = "small text-muted my-2",
                                              "% of hours in prescription, by month (columns) and hour (rows). Bold: at or above the outline threshold."),
                          shiny::tableOutput(ns("tbl")))),
       shiny::uiOutput(ns("caption")))),
@@ -57,7 +59,10 @@ mod_climatology_ui <- function(id) {
         shiny::div(class = "table-responsive tbl-limits", shiny::tableOutput(ns("totals_limit"))))))
 }
 
-mod_climatology_server <- function(id, st, rx) {
+# views: as for the UI (the caption names only the views shown); quality_tab:
+# FALSE when the Data quality tab is hidden (the caption doesn't point to it)
+mod_climatology_server <- function(id, st, rx, views = SHOW_CLIM_VIEWS, quality_tab = TRUE) {
+  on <- function(v) !isFALSE(views[[v]])
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     hour_col <- shiny::reactive(if (isTRUE(input$clock)) "hour_clock" else "hour")
@@ -268,14 +273,17 @@ mod_climatology_server <- function(id, st, rx) {
       excl <- sum(ir$n_missing); tot <- sum(ir$n_valid) + excl
       lim <- if (length(s$vars)) paste(RX_VARS$label[match(s$vars, RX_VARS$var)], collapse = ", ") else "none (every hour counts)"
       shiny::div(class = "small text-muted mt-2",
-                 shiny::p(sprintf("Years %d-%d. Day of year: each cell pools that hour over a 15-day window (7 days either side) across those years; lines show sunrise, sunset and civil twilight%s. Month x hour: each cell pools the whole month. Limits on: %s.%s",
-                                  s$years[1], s$years[2], if (is.null(rx_ignition(rx()))) "" else ", and the dashed lines the ignition period", lim,
+                 shiny::p(sprintf("Years %d-%d. Day of year: each cell pools that hour over a 15-day window (7 days either side) across those years; lines show sunrise, sunset and civil twilight%s.%s Limits on: %s.%s",
+                                  s$years[1], s$years[2], if (is.null(rx_ignition(rx()))) "" else ", and the dashed lines the ignition period",
+                                  if (on("month")) " Month x hour: each cell pools the whole month." else "", lim,
                                   paste0(sprintf(" Colours: warm below %d%% of hours, blue at or above it, darker as the share rises, in 10%% steps.", round(split())),
-                                         if (is.na(thr())) "" else " The black line (a contour by day of year, outlined cells by month) marks the threshold.",
+                                         if (is.na(thr())) "" else if (on("month")) " The black line (a contour by day of year, outlined cells by month) marks the threshold."
+                                         else " The black line marks the threshold.",
                                          if (is.null(rx_ignition(rx()))) "" else
                                            sprintf(" Dashed lines: the ignition period (%s).", rx_ignition_text(rx_ignition(rx())))))),
-                 shiny::p(sprintf("%s of %s hours (%s) are excluded because a limited variable is missing or was screened out; see Data quality.",
-                                  format(excl, big.mark = ","), format(tot, big.mark = ","), tip_pct(excl / tot))))
+                 shiny::p(sprintf("%s of %s hours (%s) are excluded because a limited variable is missing or was screened out%s.",
+                                  format(excl, big.mark = ","), format(tot, big.mark = ","), tip_pct(excl / tot),
+                                  if (quality_tab) "; see Data quality" else "")))
     })
   })
 }

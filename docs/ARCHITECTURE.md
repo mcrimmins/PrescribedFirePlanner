@@ -114,6 +114,13 @@ clim_summarise(flagged, value = "in_rx", by = c("month", "hour"), smooth_days = 
   columns, unscreened, and are never merged into `st$hourly`. `totals_season_days()`, `totals_season_reference()` and
   `totals_season_summary()` in `R/totals.R` count them (observed and forecast kept apart). `R/mod_season.R` returns
   `st_full` (the record plus live observations), which Past event and Same dates use, and `goto` (a clicked day).
+- `R/config.R` (added 30 Nov 2026, PFTC training): `SHOW_TABS` and `SHOW_CLIM_VIEWS` switch tabs and Climatology views
+  on and off (Station, Climatology, About always on). `ui` is a function of the request: `?tabs=all` on the app's own
+  address shows everything for that visitor (`app_show_all()`, `app_tabs()`, `app_clim_views()`); the server reads the
+  same from `session$clientData$url_search`. Hidden tabs are left out of the page and their modules aren't started;
+  links into them go too (`to_event` on the Season tracker, `quality_tab` on the station card and Climatology caption,
+  `event_link` on Same dates). The sidebar now has the ignition period and minimum window under the preset menu; the
+  Season tracker has "Last 30 days + forecast" (`SEASON_RECENT_LONG_DAYS`) beside the 7-day zoom.
 - `R/shared_cache.R` (added 12 Nov 2026, for classes of ~30 on Posit Connect): small caches shared by the sessions in one
   R process. `mod_station` shares screened stations loaded from the bundle (never expire; at most `SHARED_STATION_MAX`,
   least recently used dropped first; about 27 MB each); a non-bundled station downloaded from FEMS is shared for

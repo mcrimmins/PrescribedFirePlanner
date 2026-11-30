@@ -18,6 +18,8 @@
 #     active  reactive TRUE while the tab is showing (starts the live fetch)
 #     fetch, now  replaceable for tests
 #     share   share live data with other sessions (default: only with the real fetch)
+#     to_event  FALSE when the Past event tab is hidden (R/config.R): no click hint,
+#               and goto() never fires
 #   returns list(st_full = reactive(station with live observations appended),
 #                goto    = reactive(list(date, at) for the last click, or NULL))
 # Requires R/constants.R, R/shared_cache.R, R/hourly.R, R/rx.R, R/climatology.R, R/totals.R,
@@ -54,7 +56,7 @@ mod_season_ui <- function(id) {
 
 mod_season_server <- function(id, st, rx, active = shiny::reactive(TRUE),
                               fetch = function(...) fems_download_weather(...), now = Sys.time,
-                              share = missing(fetch)) {
+                              share = missing(fetch), to_event = TRUE) {
   # share: reuse live data across the sessions in this R process; on by default
   # only with the real FEMS fetch, so a test's fake never leaks into the app
   force(share)
@@ -100,18 +102,23 @@ mod_season_server <- function(id, st, rx, active = shiny::reactive(TRUE),
 
     year <- shiny::reactive({ shiny::req(input$year); as.integer(input$year) })
 
-    # ---- zoom: the season window, or the last 7 days + the forecast (current year) -----------
+    # ---- zoom: the season window, or the last 7 / 30 days + the forecast (current year) ------
     zoom <- shiny::reactiveVal(NULL)           # NULL = show the season window
     output$recent_box <- shiny::renderUI({
       shiny::req(st(), input$year)
       if (!is_current()) return(NULL)
-      shiny::actionButton(ns("recent"), "Last 7 days + forecast", class = "btn-sm btn-outline-primary",
-                          title = "Zoom to the past week and the FEMS forecast")
+      shiny::tagList(
+        shiny::actionButton(ns("recent"), paste("Last", SEASON_RECENT_DAYS, "days + forecast"), class = "btn-sm btn-outline-primary",
+                            title = "Zoom to the past week and the FEMS forecast"),
+        shiny::actionButton(ns("recent30"), paste("Last", SEASON_RECENT_LONG_DAYS, "days + forecast"), class = "btn-sm btn-outline-primary",
+                            title = "Zoom to the past month and the FEMS forecast"))
     })
-    shiny::observeEvent(input$recent, {
+    zoom_recent <- function(n) {
       t <- today(); f <- if (!is.null(lv()) && nrow(lv()$fc)) max(lv()$fc$date) else t + SEASON_RECENT_DAYS
-      zoom(c(t - SEASON_RECENT_DAYS, max(f, t)))
-    })
+      zoom(c(t - n, max(f, t)))
+    }
+    shiny::observeEvent(input$recent, zoom_recent(SEASON_RECENT_DAYS))
+    shiny::observeEvent(input$recent30, zoom_recent(SEASON_RECENT_LONG_DAYS))
     shiny::observeEvent(list(input$whole, input$window, input$year), zoom(NULL), ignoreInit = TRUE)
     xrange <- shiny::reactive({
       z <- zoom(); w <- win()
@@ -138,7 +145,7 @@ mod_season_server <- function(id, st, rx, active = shiny::reactive(TRUE),
       fl <- rx_flag(rbind(o, f), r)
       fl <- fl[rx_in_ignition(fl, ig), ]
       d <- totals_season_days(fl, vars, min_run = rx_min_window(r))
-      d$text <- tip_season_days(d, ref()$bands, vars, rx_min_window(r))
+      d$text <- tip_season_days(d, ref()$bands, vars, rx_min_window(r), click_hint = to_event)
       d
     })
     ref <- shiny::reactive({
@@ -184,8 +191,9 @@ mod_season_server <- function(id, st, rx, active = shiny::reactive(TRUE),
       shiny::req(st())
       ig <- rx_ignition(rx())
       shiny::div(class = "small text-muted mt-2",
-                 sprintf("Bars: hours in prescription each day (%s); hatched: FEMS forecast. Grey band: the middle half of %d-%d for that date (\u00b1%d days), dark line the typical year, dotted line the record. Orange triangles: usable days (a run of %d+ h). Drag to zoom, double-click to reset, click a day to open its week on Past event.",
-                         rx_ignition_text(ig), min(RX_BASELINE_YEARS), max(RX_BASELINE_YEARS), CLIM_SMOOTH_DAYS, rx_min_window(rx())))
+                 sprintf("Bars: hours in prescription each day (%s); hatched: FEMS forecast. Grey band: the middle half of %d-%d for that date (\u00b1%d days), dark line the typical year, dotted line the record. Orange triangles: usable days (a run of %d+ h). Drag to zoom, double-click to reset%s.",
+                         rx_ignition_text(ig), min(RX_BASELINE_YEARS), max(RX_BASELINE_YEARS), CLIM_SMOOTH_DAYS, rx_min_window(rx()),
+                         if (to_event) ", click a day to open its week on Past event" else ""))
     })
 
     # ---- season so far ---------------------------------------------------------------------
@@ -220,7 +228,7 @@ mod_season_server <- function(id, st, rx, active = shiny::reactive(TRUE),
     goto <- shiny::reactiveVal(NULL)
     # listen for clicks only once the chart exists: plotly warns about an
     # unregistered source if event_data() runs before the plot is drawn
-    click <- shiny::reactive({ shiny::req(rendered()); plotly::event_data("plotly_click", source = "season") })
+    click <- shiny::reactive({ shiny::req(to_event, rendered()); plotly::event_data("plotly_click", source = "season") })
     shiny::observeEvent(click(), {
       e <- click()
       d <- tryCatch(as.Date(substr(as.character(e$x[1]), 1, 10)), error = function(err) NA)

@@ -235,7 +235,7 @@ tip_daily_range <- function(q, var, pass = NULL, hours_label = "all hours") {
 
 # ---- Season tracker: one tooltip per day (shared by every panel) ------------------------
 # days: totals_season_days(); bands: totals_season_reference()$bands.
-tip_season_days <- function(days, bands, rx_vars, min_run, clock = FALSE) {
+tip_season_days <- function(days, bands, rx_vars, min_run, clock = FALSE, click_hint = TRUE) {
   b <- bands[bands$value == "in_rx", ]; k <- match(days$doy, b$doy)
   tot <- days$in_rx_obs + days$in_rx_fc
   part <- ifelse(days$has_fc & days$obs_valid > 0, sprintf(" (%d observed + %d forecast)", days$in_rx_obs, days$in_rx_fc),
@@ -254,5 +254,5 @@ tip_season_days <- function(days, bands, rx_vars, min_run, clock = FALSE) {
   paste0("<b>", format(days$date, "%a %d %b %Y"), "</b>",
          "<br>In prescription: <b>", tot, " h</b>", part,
          "<br>", run, use, ref, held, lim, miss,
-         "<br><i>Click to open this week on Past event</i>")
+         if (click_hint) "<br><i>Click to open this week on Past event</i>" else "")
 }
