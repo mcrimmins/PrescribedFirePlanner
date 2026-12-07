@@ -3,3 +3,4 @@ station_id,name,note,bundled,reviewed
 470804,HAYWARD,"Sawyer Co., WI; northern Wisconsin forest, WI DNR. Central time with DST.",TRUE,FALSE
 81301,OLUSTEE,"Osceola NF, FL; north Florida pine flatwoods. Eastern time with DST.",TRUE,FALSE
 40611,REDDING,"Shasta Co., CA; northern Sacramento Valley, 499 ft. Pacific time with DST.",TRUE,FALSE
+21208,SCOUT CAMP,"Coronado NF (Pima Co.), AZ; Santa Catalina Mtns near Palisades, 7554 ft. MST all year (no DST).",TRUE,FALSE
