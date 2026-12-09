@@ -7,6 +7,10 @@
 #
 #     source("scripts/deploy.R")
 #
+# To deploy to one server only (e.g. to retry one that failed), with no edit
+# to this file (so git stays clean):
+#     rxwx_deploy_to <- "shinyapps"; source("scripts/deploy.R")    # or "connect"
+#
 # What it does, in order (any FAIL stops before deploying):
 #   A  settings: app name chosen, rsconnect installed
 #   G  git: on main, nothing uncommitted, nothing unpushed
@@ -48,7 +52,14 @@ local({
   targets <- list(
     connect   = list(label = "Posit Connect", server = "viz.datascience.arizona.edu", account = "crimmins",           key = "envVars"),
     shinyapps = list(label = "shinyapps.io",  server = "shinyapps.io",                account = "uaclimateextension", key = "file"))
+  # both by default. For one only (e.g. a retry), without editing this file:
+  #     rxwx_deploy_to <- "shinyapps"; source("scripts/deploy.R")
+  # It applies to that one run and is then removed.
   deploy_to <- c("connect", "shinyapps")
+  if (exists("rxwx_deploy_to", envir = globalenv(), inherits = FALSE)) {
+    deploy_to <- get("rxwx_deploy_to", envir = globalenv())
+    rm("rxwx_deploy_to", envir = globalenv())
+  }
   account   <- targets$connect$account; server <- targets$connect$server   # Connect, for the checks below
   key_file  <- "fems.env"
   dry_run   <- FALSE     # TRUE: checks only, no prompt (or just press Enter at the prompt)
@@ -214,7 +225,7 @@ local({
       tv <- utils::packageVersion("terra")
       .qc("P4 terra builds on shinyapps.io (version before 1.9; leaflet -> raster -> terra)", tv < "1.9",
           paste0("terra ", tv, " here fails to build on shinyapps.io (GDAL 3.4). Install 1.8-93 (see docs/ARCHITECTURE.md), ",
-                 "or deploy with deploy_to <- \"connect\""))
+                 "or deploy to Connect only: rxwx_deploy_to <- \"connect\"; source(\"scripts/deploy.R\")"))
     }
 
     # ---- T. tests ------------------------------------------------------------------------------------------
@@ -264,7 +275,7 @@ local({
         }, error = function(e) { .say("  ", t$label, " FAILED: ", conditionMessage(e)); FALSE })
         if (t$key == "file") unlink(key_file)      # also when the upload failed
         .check(paste0("D1 ", t$label, ": deployApp() succeeded"), isTRUE(ok),
-               if (isTRUE(ok)) "" else paste0("rerun with deploy_to <- \"", tn, "\" to retry just this one"))
+               if (isTRUE(ok)) "" else paste0("retry just this one: rxwx_deploy_to <- \"", tn, "\"; source(\"scripts/deploy.R\")"))
         if (t$key == "file") .check("D2 fems.env deleted from the project after the upload", !file.exists(key_file))
         d2 <- tryCatch(rsconnect::deployments("."), error = function(e) NULL)
         url <- if (is.data.frame(d2)) d2$url[d2$name == app_name & d2$server == srv_t][1] else NA
