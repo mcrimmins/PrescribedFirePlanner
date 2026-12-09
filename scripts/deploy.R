@@ -1,5 +1,5 @@
 # ==============================================================================
-# scripts/deploy.R -- check everything, then deploy to Posit Connect
+# scripts/deploy.R -- check everything, then deploy to Posit Connect and shinyapps.io
 #
 # Replaces RStudio's Publish/Republish button (which deploys whatever is in
 # the folder to whichever app you used last). Run from the project root, in
@@ -10,22 +10,32 @@
 # What it does, in order (any FAIL stops before deploying):
 #   A  settings: app name chosen, rsconnect installed
 #   G  git: on main, nothing uncommitted, nothing unpushed
-#   C  Connect: your account is registered; first deploy or an update?
-#   E  FEMS_USER / FEMS_KEY present locally (sent to Connect securely)
+#   C  each server: your account is registered; first deploy or an update?
+#   E  FEMS_USER / FEMS_KEY present locally
 #   B  the bundle: every file the app needs is in it, nothing private is,
 #      the snapshots match their checksums, size is sensible
 #   P  packages installed (and from CRAN, so Connect can install them)
 #   T  the network-free test suite passes
 # Then it asks you to type the app name to confirm, deploys exactly the
-# checked file list, and prints the URL and the git tag commands to run.
+# checked file list to each server in deploy_to (Connect first, then
+# shinyapps.io), and prints the URLs and the git tag commands to run. If one
+# server fails the other still deploys; rerun with deploy_to set to the one
+# that failed.
 #
 # For a dry run, just press Enter at the confirmation prompt: every check has
 # run and nothing is deployed. (dry_run <- TRUE skips the prompt.) Nothing in
 # this file needs editing between runs, so git stays clean. A transcript goes to tests/logs/deploy_<time>.txt (gitignored).
 #
-# The FEMS key is sent with rsconnect's envVars: values are taken from your
-# session (.Renviron), sent over HTTPS, and are never written to the bundle,
-# the deployment record or git. If you rotate the key, redeploy.
+# The FEMS key: to Connect it goes with rsconnect's envVars (taken from your
+# session's .Renviron, sent over HTTPS, stored by Connect, never in the bundle
+# or git). shinyapps.io has no such setting, so for that upload only the
+# script writes fems.env (FEMS_USER and FEMS_KEY, nothing else from your
+# .Renviron), adds it to the files, and deletes it straight after; the app
+# reads it at startup (app_load_fems_env() in R/config.R). It is gitignored
+# and never in the Connect bundle. If you rotate the key, redeploy.
+#
+# One-time setup for shinyapps.io: in its dashboard, Account > Tokens > Show,
+# and run the rsconnect::setAccountInfo(...) line it gives in the console.
 # ==============================================================================
 
 local({
@@ -34,8 +44,13 @@ local({
   # ---- settings ------------------------------------------------------------------
   app_name  <- "rxwx"    # chosen once; never rename (it sets the URL)
   app_title <- "Prescribed Fire Weather Explorer"
-  account   <- "crimmins"
-  server    <- "viz.datascience.arizona.edu"
+  # where to deploy; deploy_to picks which (e.g. "shinyapps" alone to retry one)
+  targets <- list(
+    connect   = list(label = "Posit Connect", server = "viz.datascience.arizona.edu", account = "crimmins",           key = "envVars"),
+    shinyapps = list(label = "shinyapps.io",  server = "shinyapps.io",                account = "uaclimateextension", key = "file"))
+  deploy_to <- c("connect", "shinyapps")
+  account   <- targets$connect$account; server <- targets$connect$server   # Connect, for the checks below
+  key_file  <- "fems.env"
   dry_run   <- FALSE     # TRUE: checks only, no prompt (or just press Enter at the prompt)
   run_tests <- TRUE      # run the network-free tests first (about 2 minutes)
   send_env  <- c("FEMS_USER", "FEMS_KEY")   # character(0) to manage them in the Connect UI instead
@@ -43,7 +58,7 @@ local({
                  "fems_retry", "station_cache", "shared_cache", "static")
   git_exe   <- ""        # path to git.exe if R can't find git (e.g. "C:/Program Files/Git/cmd/git.exe")
   must_exclude <- c("^\\.Renviron$", "^CLAUDE\\.md$", "^tests/", "^docs/", "^scripts/", "^archive/",
-                    "^\\.git/", "^\\.Rproj\\.user/", "^\\.Rhistory$", "^\\.RData$", "^_send/", "^static_site/")
+                    "^\\.git/", "^\\.Rproj\\.user/", "^\\.Rhistory$", "^\\.RData$", "^_send/", "^static_site/", "^fems\\.env$")
   pkgs <- c("shiny", "bslib", "leaflet", "plotly", "htmltools", "httr", "jsonlite", "dplyr", "tibble")
 
   .T <- .test_open("deploy")
@@ -63,9 +78,9 @@ local({
   git_ok <- function(out) is.null(attr(out, "status")) || attr(out, "status") == 0
 
   tryCatch({
-    .env_header("Deploy to Posit Connect",
+    .env_header("Deploy to Posit Connect and shinyapps.io",
                 c(paste0("App:      ", if (nzchar(app_name)) app_name else "<not chosen>", "  (", app_title, ")"),
-                  paste0("Server:   ", server, "  account ", account),
+                  paste0("Servers:  ", paste(vapply(targets[deploy_to], function(t) paste0(t$server, " (", t$account, ")"), ""), collapse = ", ")),
                   paste0("Mode:     ", if (dry_run) "DRY RUN (no deploy)" else "deploy after checks")))
 
     # ---- A. settings ----------------------------------------------------------------
@@ -122,6 +137,18 @@ local({
                                     ". Check that '", app_name, "' is the name you mean."))
       .info("C4 this deploy is", if (nrow(same)) paste("an UPDATE of", same$url[1]) else "a FIRST deploy of a new app")
     } else .info("C4 this deploy is", "a FIRST deploy (no deployment records in this folder)")
+    bad_t <- setdiff(deploy_to, names(targets))
+    .check("C5 deploy_to names known servers", !length(bad_t) && length(deploy_to) > 0, paste(deploy_to, collapse = ", "))
+    if ("shinyapps" %in% deploy_to) {
+      sa <- targets$shinyapps
+      has_sa <- is.data.frame(acc) && any(acc$name == sa$account & acc$server == sa$server)
+      .check(paste0("C6 shinyapps.io account '", sa$account, "' is set up on this computer"), has_sa,
+             if (has_sa) "" else "shinyapps.io dashboard: Account > Tokens > Show, then run the rsconnect::setAccountInfo(...) line in the console")
+      sa_dep <- if (is.data.frame(dep) && nrow(dep)) dep[dep$name == app_name & dep$server == sa$server, ] else NULL
+      .info("C7 shinyapps.io deploy is", if (!is.null(sa_dep) && nrow(sa_dep)) paste("an UPDATE of", sa_dep$url[1])
+                                         else paste0("a FIRST deploy: https://", sa$account, ".shinyapps.io/", app_name, "/"))
+    }
+    if (!"connect" %in% deploy_to) .info("C8 Connect", "skipped this run (not in deploy_to)")
 
     # ---- E. FEMS credentials ---------------------------------------------------------------------
     .section("E. FEMS credentials for the server")
@@ -131,6 +158,12 @@ local({
              if (all(have)) "values are sent securely and never written to the bundle or git"
              else paste("missing:", paste(send_env[!have], collapse = ", "), "-- edit .Renviron and restart R"))
     } else .info("E1 credentials", "not sent: set FEMS_USER and FEMS_KEY in the Connect UI (Vars tab), or live downloads return 401")
+    if ("shinyapps" %in% deploy_to) {
+      .check("E2 FEMS_USER and FEMS_KEY are set for the shinyapps.io copy (uploaded in fems.env, then deleted here)",
+             nzchar(Sys.getenv("FEMS_USER")) && nzchar(Sys.getenv("FEMS_KEY")))
+      .check("E3 no leftover fems.env in the project (it only exists during the shinyapps.io upload)", !file.exists(key_file),
+             if (file.exists(key_file)) "delete fems.env, then run again" else "")
+    }
 
     # ---- B. the bundle -------------------------------------------------------------------------------
     .section("B. The bundle")
@@ -192,27 +225,51 @@ local({
     .section("Deploy")
     if (n_fail) stop(n_fail, " check(s) failed; not deploying. Fix them and run again.")
     ans <- ""
+    where <- paste(vapply(targets[deploy_to], function(t) t$label, ""), collapse = " and ")
     if (!dry_run && interactive())
-      ans <- readline(sprintf("All checks passed. Deploy '%s' to %s (%s)? Type the app name to deploy, or press Enter to stop (dry run): ",
-                              app_name, server, if (exists("same") && nrow(same)) "update" else "new app"))
+      ans <- readline(sprintf("All checks passed. Deploy '%s' to %s? Type the app name to deploy, or press Enter to stop (dry run): ",
+                              app_name, where))
     if (!identical(trimws(ans), app_name)) {
       .info("D0 dry run", if (nzchar(trimws(ans))) "that wasn't the app name; nothing deployed" else "all checks passed; nothing deployed")
     } else {
-      .say("  deploying ", length(files), " files ...")
-      ok <- rsconnect::deployApp(appDir = ".", appFiles = files, appName = app_name, appTitle = app_title,
-                                 account = account, server = server_name,
+      deployed <- character(0)
+      for (tn in deploy_to) {
+        t <- targets[[tn]]
+        srv_t <- if (tn == "connect") server_name else t$server
+        .say(""); .say("  ", t$label, ": deploying ", length(files), " files ...")
+        ok <- tryCatch({
+          if (t$key == "file") {
+            # FEMS_USER and FEMS_KEY only, for this upload only (see the header)
+            writeLines(c(paste0('FEMS_USER="', Sys.getenv("FEMS_USER"), '"'), paste0('FEMS_KEY="', Sys.getenv("FEMS_KEY"), '"')), key_file)
+            res <- rsconnect::deployApp(appDir = ".", appFiles = c(files, key_file), appName = app_name, appTitle = app_title,
+                                        account = t$account, server = srv_t,
+                                        forceUpdate = TRUE, launch.browser = TRUE, lint = FALSE)
+            unlink(key_file)
+            res
+          } else {
+            rsconnect::deployApp(appDir = ".", appFiles = files, appName = app_name, appTitle = app_title,
+                                 account = t$account, server = srv_t,
                                  envVars = if (length(send_env)) send_env else NULL,
                                  forceUpdate = TRUE, launch.browser = TRUE, lint = FALSE)
-      .check("D1 rsconnect::deployApp() succeeded", isTRUE(ok))
-      d2 <- tryCatch(rsconnect::deployments("."), error = function(e) NULL)
-      url <- if (is.data.frame(d2)) d2$url[d2$name == app_name][1] else NA
-      .info("D2 app URL", if (is.na(url)) "see the Connect dashboard" else url)
-      if (isTRUE(ok)) {
+          }
+        }, error = function(e) { .say("  ", t$label, " FAILED: ", conditionMessage(e)); FALSE })
+        if (t$key == "file") unlink(key_file)      # also when the upload failed
+        .check(paste0("D1 ", t$label, ": deployApp() succeeded"), isTRUE(ok),
+               if (isTRUE(ok)) "" else paste0("rerun with deploy_to <- \"", tn, "\" to retry just this one"))
+        if (t$key == "file") .check("D2 fems.env deleted from the project after the upload", !file.exists(key_file))
+        d2 <- tryCatch(rsconnect::deployments("."), error = function(e) NULL)
+        url <- if (is.data.frame(d2)) d2$url[d2$name == app_name & d2$server == srv_t][1] else NA
+        .info(paste0("D3 ", t$label, " URL"), if (is.na(url)) "see the server's dashboard" else url)
+        if (isTRUE(ok)) deployed <- c(deployed, tn)
+      }
+      if (length(deployed)) {
         .say("")
         .say("Next, in the RStudio terminal (tag the commit you just deployed):")
         .say("    git tag -a v0.1.0 -m \"First Connect deploy\"   # pick the next version")
         .say("    git push origin v0.1.0")
-        if (!length(send_env)) .say("Then set FEMS_USER and FEMS_KEY in the Connect UI (Vars tab).")
+        if (!length(send_env) && "connect" %in% deployed) .say("Then set FEMS_USER and FEMS_KEY in the Connect UI (Vars tab).")
+        if ("shinyapps" %in% deployed)
+          .say("shinyapps.io: size the app for a class in its dashboard (Settings: instance size, worker processes, connections).")
         .say("")
         .say("Offline copy: GitHub Actions rebuilds it on each push to main that changes the app")
         .say("    https://mcrimmins.github.io/PrescribedFirePlanner/   (check the Actions tab for a green run)")

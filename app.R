@@ -22,6 +22,7 @@ for (f in c("constants", "config", "shared_cache", "fems_download", "sun", "hour
   if (f == "fems_download" && RXWX_STATIC) next       # static build: no FEMS layer (and its files aren't shipped)
   source(file.path("R", paste0(f, ".R")))
 }
+app_load_fems_env()     # the FEMS login on shinyapps.io (R/config.R)
 
 app_css <- "
 .station-card { border: 1px solid var(--bs-border-color); border-radius: .5rem; padding: .5rem .6rem; }

@@ -33,6 +33,16 @@ SHOW_CLIM_VIEWS <- c(  # the views inside the Climatology tab
   table  = TRUE)       # Table
 
 # ---- helpers (no need to edit) ---------------------------------------------------
+# shinyapps.io has no setting for environment variables, so scripts/deploy.R
+# uploads a small fems.env (FEMS_USER and FEMS_KEY only) with that copy of the
+# app. Read it at startup unless the session already has a key (Connect, or
+# .Renviron on your laptop). fems.env never goes to git or Connect.
+app_load_fems_env <- function(path = "fems.env") {
+  if (nzchar(Sys.getenv("FEMS_KEY")) || !file.exists(path)) return(invisible(FALSE))
+  readRenviron(path)
+  invisible(nzchar(Sys.getenv("FEMS_KEY")))
+}
+
 # TRUE when the address asks for everything (?tabs=all)
 app_show_all <- function(query) {
   if (is.null(query) || !nzchar(query)) return(FALSE)

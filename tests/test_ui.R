@@ -32,6 +32,22 @@ local({
     }
     .check("A6 jsonlite still not attached", !("package:jsonlite" %in% search()))
 
+    # shinyapps.io: the FEMS login comes in fems.env (scripts/deploy.R), read by app_load_fems_env()
+    old <- Sys.getenv(c("FEMS_USER", "FEMS_KEY"), unset = NA)
+    f <- tempfile(fileext = ".env"); writeLines(c('FEMS_USER="u1"', 'FEMS_KEY="k#1=x"'), f)
+    Sys.unsetenv(c("FEMS_USER", "FEMS_KEY"))
+    r1 <- app_load_fems_env(f); got <- Sys.getenv(c("FEMS_USER", "FEMS_KEY"))
+    Sys.setenv(FEMS_KEY = "already"); r2 <- app_load_fems_env(f); kept <- Sys.getenv("FEMS_KEY")
+    Sys.unsetenv(c("FEMS_USER", "FEMS_KEY")); r3 <- app_load_fems_env(file.path(tempdir(), "no-such.env"))
+    for (v in names(old)) if (is.na(old[[v]])) Sys.unsetenv(v) else do.call(Sys.setenv, stats::setNames(list(old[[v]]), v))
+    unlink(f)
+    .check("A7 fems.env is read when the session has no FEMS key (shinyapps.io)",
+           isTRUE(r1) && identical(unname(got), c("u1", "k#1=x")))
+    .check("A8 ... but never overrides a key already set (Connect, your .Renviron), and a missing file is fine",
+           isFALSE(r2) && identical(kept, "already") && isFALSE(r3))
+    .check("A9 fems.env is gitignored and kept out of the Connect bundle",
+           "fems.env" %in% trimws(readLines(".gitignore")) && any(grepl("fems\\\\.env", readLines("scripts/deploy.R"), fixed = TRUE)))
+
     .section("B. The UI (from app.R)")
     ex <- parse("app.R")
     is_ui <- vapply(ex, function(e) is.call(e) && identical(e[[1]], as.name("<-")) && identical(e[[2]], as.name("ui")), logical(1))

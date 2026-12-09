@@ -3,6 +3,7 @@
 .RData
 .Ruserdata
 .Renviron
+fems.env
 tests/logs/
 # rsconnect deployment records (rewritten on every deploy)
 rsconnect/
