@@ -120,6 +120,9 @@ clim_summarise(flagged, value = "in_rx", by = c("month", "hour"), smooth_days = 
   upload only the script writes `fems.env` (FEMS_USER and FEMS_KEY), adds it to the files and deletes it afterwards;
   `app_load_fems_env()` (R/config.R) reads it at startup when the session has no key. `fems.env` is gitignored and
   excluded from the Connect bundle (B2).
+  shinyapps.io builds packages from source on GDAL 3.4; terra 1.9 (pulled in by leaflet -> raster -> terra) needs GDAL
+  3.8 and fails to compile there (rspatial/terra#2109). The manifest records the laptop's versions, so keep terra 1.8-93
+  installed locally until shinyapps.io updates GDAL; deploy.R warns (P4) when a 1.9 terra would be sent.
 - `R/config.R` (added 30 Nov 2026, PFTC training): `SHOW_TABS` and `SHOW_CLIM_VIEWS` switch tabs and Climatology views
   on and off (Station, Climatology, About always on). `ui` is a function of the request: `?tabs=all` on the app's own
   address shows everything for that visitor (`app_show_all()`, `app_tabs()`, `app_clim_views()`); the server reads the

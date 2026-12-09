@@ -8,3 +8,5 @@ scripts
 .RData
 .Ruserdata
 static_site
+.github
+.Rprofile

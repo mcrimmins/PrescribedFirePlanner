@@ -58,7 +58,7 @@ local({
                  "fems_retry", "station_cache", "shared_cache", "static")
   git_exe   <- ""        # path to git.exe if R can't find git (e.g. "C:/Program Files/Git/cmd/git.exe")
   must_exclude <- c("^\\.Renviron$", "^CLAUDE\\.md$", "^tests/", "^docs/", "^scripts/", "^archive/",
-                    "^\\.git/", "^\\.Rproj\\.user/", "^\\.Rhistory$", "^\\.RData$", "^_send/", "^static_site/", "^fems\\.env$")
+                    "^\\.git/", "^\\.Rproj\\.user/", "^\\.Rhistory$", "^\\.RData$", "^_send/", "^static_site/", "^fems\\.env$", "^\\.github/")
   pkgs <- c("shiny", "bslib", "leaflet", "plotly", "htmltools", "httr", "jsonlite", "dplyr", "tibble")
 
   .T <- .test_open("deploy")
@@ -207,6 +207,15 @@ local({
                                sep = " ", collapse = ", "))
     .qc("P3 installed from CRAN (Connect installs the same versions from CRAN)", all(src %in% c("CRAN", "RSPM")),
         paste(paste(names(src), src, sep = "=")[!src %in% c("CRAN", "RSPM")], collapse = ", "))
+    # leaflet imports raster, which imports terra. The servers install the terra
+    # version on this laptop; terra 1.9 needs GDAL 3.8, and shinyapps.io has GDAL
+    # 3.4, so it fails to build there (terra 1.8-93 builds). Connect is fine.
+    if ("shinyapps" %in% deploy_to && requireNamespace("terra", quietly = TRUE)) {
+      tv <- utils::packageVersion("terra")
+      .qc("P4 terra builds on shinyapps.io (version before 1.9; leaflet -> raster -> terra)", tv < "1.9",
+          paste0("terra ", tv, " here fails to build on shinyapps.io (GDAL 3.4). Install 1.8-93 (see docs/ARCHITECTURE.md), ",
+                 "or deploy with deploy_to <- \"connect\""))
+    }
 
     # ---- T. tests ------------------------------------------------------------------------------------------
     .section("T. Tests (network-free suite; transcripts in tests/logs/)")
